@@ -1,0 +1,335 @@
+{
+  "export": {
+    "disclaimer": "Mock data created to simulate a scenario. It does not describe real people, requests, or compensation.",
+    "source": "hiring request form",
+    "exported_at": "2026-11-04",
+    "record_count": 8,
+    "current_routing": {
+      "method": "email",
+      "order": [
+        "hr",
+        "finance"
+      ]
+    }
+  },
+  "form": {
+    "access": "Requesters receive the form link from HR.",
+    "sections": [
+      {
+        "name": "General",
+        "completed_by": "requester",
+        "fields": [
+          "requester_name",
+          "team",
+          "elt_member_or_preapproved"
+        ],
+        "note": "Asks whether the requester is an ELT member or, if not, whether the request has already been pre-approved. Allowed values: elt_member, preapproved_verbal, no."
+      },
+      {
+        "name": "Role details",
+        "completed_by": "requester",
+        "fields": [
+          "departments_on_form",
+          "product_line",
+          "role_title",
+          "request_type",
+          "target_start_date",
+          "justification"
+        ],
+        "note": "request_type values: new_role, backfill, internal_move."
+      },
+      {
+        "name": "HR",
+        "completed_by": "HR",
+        "fields": [
+          "comp_range_low_usd",
+          "comp_range_high_usd",
+          "bonus_target_pct",
+          "notes"
+        ],
+        "note": "HR only adds benchmarking when the role is new or the move changes pay. Notes also cover whether recruiting can support the target start date."
+      },
+      {
+        "name": "Finance",
+        "completed_by": "Finance",
+        "fields": [
+          "status",
+          "comments"
+        ],
+        "note": "Approve or reject, with comments."
+      }
+    ]
+  },
+  "requests": [
+    {
+      "request_id": "REQ-101",
+      "submitted_at": "2026-10-06",
+      "requester": {
+        "name": "Maya Brooks",
+        "team": "Customer Success"
+      },
+      "departments_on_form": [
+        "Customer Success"
+      ],
+      "product_line": "Core Platform",
+      "role_title": "Customer Success Manager",
+      "request_type": "new_role",
+      "target_start_date": "2026-12-01",
+      "elt_member_or_preapproved": "preapproved_verbal",
+      "confidential_backfill": false,
+      "justification": "Onboarding volume is growing and the current team is at capacity.",
+      "hr_step": {
+        "status": "complete",
+        "status_since": "2026-10-09",
+        "comp_range_low_usd": 78000,
+        "comp_range_high_usd": 92000,
+        "bonus_target_pct": 10,
+        "notes": null
+      },
+      "finance_step": {
+        "status": "approved",
+        "status_since": "2026-10-14",
+        "comments": null
+      },
+      "notified": [
+        "requester",
+        "hr",
+        "fpa"
+      ]
+    },
+    {
+      "request_id": "REQ-102",
+      "submitted_at": "2026-10-13",
+      "requester": {
+        "name": "Ravi Menon",
+        "team": "Engineering"
+      },
+      "departments_on_form": [
+        "Engineering"
+      ],
+      "product_line": "Analytics",
+      "role_title": "Senior Backend Engineer",
+      "request_type": "new_role",
+      "target_start_date": "2027-01-05",
+      "elt_member_or_preapproved": "no",
+      "confidential_backfill": false,
+      "justification": "The analytics roadmap needs a second backend owner for the reporting pipeline.",
+      "hr_step": {
+        "status": "pending",
+        "status_since": "2026-10-13",
+        "comp_range_low_usd": null,
+        "comp_range_high_usd": null,
+        "bonus_target_pct": null,
+        "notes": "Asked the department leader to confirm on Oct 15, no reply."
+      },
+      "finance_step": {
+        "status": "not_started",
+        "status_since": null,
+        "comments": null
+      },
+      "notified": []
+    },
+    {
+      "request_id": "REQ-103",
+      "submitted_at": "2026-10-15",
+      "requester": {
+        "name": "Elena Soto",
+        "team": "Operations"
+      },
+      "departments_on_form": [
+        "Operations"
+      ],
+      "product_line": "Analytics",
+      "role_title": "Data Analyst",
+      "request_type": "backfill",
+      "target_start_date": "2026-12-15",
+      "elt_member_or_preapproved": "preapproved_verbal",
+      "confidential_backfill": true,
+      "justification": "Backfill for the current Data Analyst seat. The current employee has not been told about this plan.",
+      "hr_step": {
+        "status": "complete",
+        "status_since": "2026-10-17",
+        "comp_range_low_usd": 85000,
+        "comp_range_high_usd": 100000,
+        "bonus_target_pct": 8,
+        "notes": null
+      },
+      "finance_step": {
+        "status": "pending",
+        "status_since": "2026-10-17",
+        "comments": null
+      },
+      "notified": [
+        "requester"
+      ]
+    },
+    {
+      "request_id": "REQ-104",
+      "submitted_at": "2026-10-20",
+      "requester": {
+        "name": "Jonah Pike",
+        "team": "Shared Services"
+      },
+      "departments_on_form": [
+        "Customer Success"
+      ],
+      "product_line": "Core Platform",
+      "role_title": "Support Engineer",
+      "request_type": "new_role",
+      "target_start_date": "2027-01-12",
+      "elt_member_or_preapproved": "no",
+      "confidential_backfill": false,
+      "justification": "Support ticket volume has outpaced the current team.",
+      "hr_step": {
+        "status": "complete",
+        "status_since": "2026-10-24",
+        "comp_range_low_usd": 88000,
+        "comp_range_high_usd": 105000,
+        "bonus_target_pct": 10,
+        "notes": null
+      },
+      "finance_step": {
+        "status": "rejected",
+        "status_since": "2026-10-29",
+        "comments": "Over budget for Q4. Revisit in Q1."
+      },
+      "notified": [
+        "hr"
+      ]
+    },
+    {
+      "request_id": "REQ-105",
+      "submitted_at": "2026-10-22",
+      "requester": {
+        "name": "Leo Hartmann",
+        "team": "Commercial"
+      },
+      "departments_on_form": [
+        "Commercial"
+      ],
+      "product_line": "Messaging",
+      "role_title": "Account Executive",
+      "request_type": "new_role",
+      "target_start_date": "2026-12-08",
+      "elt_member_or_preapproved": "elt_member",
+      "confidential_backfill": false,
+      "justification": "Territory coverage for planned Q1 growth.",
+      "hr_step": {
+        "status": "complete",
+        "status_since": "2026-10-23",
+        "comp_range_low_usd": 95000,
+        "comp_range_high_usd": 120000,
+        "bonus_target_pct": 20,
+        "notes": "20% variable"
+      },
+      "finance_step": {
+        "status": "approved",
+        "status_since": "2026-10-27",
+        "comments": null
+      },
+      "notified": [
+        "requester",
+        "hr"
+      ]
+    },
+    {
+      "request_id": "REQ-106",
+      "submitted_at": "2026-10-27",
+      "requester": {
+        "name": "Tomas Varga",
+        "team": "Engineering"
+      },
+      "departments_on_form": [
+        "Engineering"
+      ],
+      "product_line": "Core Platform",
+      "role_title": "Staff Engineer",
+      "request_type": "internal_move",
+      "target_start_date": "2027-01-01",
+      "elt_member_or_preapproved": "no",
+      "confidential_backfill": false,
+      "justification": "Promotion to Staff Engineer following the Q3 calibration.",
+      "hr_step": {
+        "status": "complete",
+        "status_since": "2026-10-28",
+        "comp_range_low_usd": null,
+        "comp_range_high_usd": null,
+        "bonus_target_pct": 15,
+        "notes": "No new benchmarking needed. Bonus band moves from 10% to 15%."
+      },
+      "finance_step": {
+        "status": "pending",
+        "status_since": "2026-10-28",
+        "comments": null
+      },
+      "notified": [
+        "requester"
+      ]
+    },
+    {
+      "request_id": "REQ-107",
+      "submitted_at": "2026-11-02",
+      "requester": {
+        "name": "Hana Kimura",
+        "team": "Customer Success"
+      },
+      "departments_on_form": [
+        "Customer Success"
+      ],
+      "product_line": "Core Platform",
+      "role_title": "Implementation Specialist",
+      "request_type": "new_role",
+      "target_start_date": "2027-01-19",
+      "elt_member_or_preapproved": null,
+      "confidential_backfill": false,
+      "justification": "The implementation backlog is delaying customer go-lives.",
+      "hr_step": {
+        "status": "pending",
+        "status_since": "2026-11-02",
+        "comp_range_low_usd": null,
+        "comp_range_high_usd": null,
+        "bonus_target_pct": null,
+        "notes": null
+      },
+      "finance_step": {
+        "status": "not_started",
+        "status_since": null,
+        "comments": null
+      },
+      "notified": []
+    },
+    {
+      "request_id": "REQ-108",
+      "submitted_at": "2026-11-03",
+      "requester": {
+        "name": "Dev Rao",
+        "team": "Shared Services"
+      },
+      "departments_on_form": [
+        "Commercial",
+        "Customer Success"
+      ],
+      "product_line": "Messaging",
+      "role_title": "Solutions Engineer",
+      "request_type": "new_role",
+      "target_start_date": "2027-01-26",
+      "elt_member_or_preapproved": "no",
+      "confidential_backfill": false,
+      "justification": "Shared solutions engineering support for both Commercial and Customer Success.",
+      "hr_step": {
+        "status": "pending",
+        "status_since": "2026-11-03",
+        "comp_range_low_usd": null,
+        "comp_range_high_usd": null,
+        "bonus_target_pct": null,
+        "notes": null
+      },
+      "finance_step": {
+        "status": "not_started",
+        "status_since": null,
+        "comments": null
+      },
+      "notified": []
+    }
+  ]
+}
