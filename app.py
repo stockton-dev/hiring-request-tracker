@@ -121,11 +121,13 @@ with st.sidebar:
 <ol>
 <li>Pick a team channel above. The number shows how many requests are waiting for that team.</li>
 <li>Click <b>Review</b> on a request to see the details.</li>
-<li><b>Approve</b> or <b>Reject</b>. You can add a short note for the person who asked.</li>
+<li><b>Approve</b>, <b>Reject</b> or <b>Need more info</b>. You can add a short note for the person who asked.</li>
 <li>Approved by HR? It goes to Finance automatically.</li>
 <li>Approved by Finance? The person who asked and the planning team hear about it right away.</li>
-<li>Need more details first? Click <b>Need more info</b>. The question goes to the person who asked, and the clock pauses until they reply.</li>
-<li>No answer in 2 days? A reminder goes out, then an email. Still nothing after 2 emails? It goes to their manager.</li>
+<li>Need more info? The question goes to the person who asked (see <b>Requester DMs</b>). The clock pauses until they answer, then the answer goes back to the approver.</li>
+<li>No answer in 2 days? A reminder goes out, then an email. Still nothing after 2 emails? It goes to their manager (marked ⬆️ escalated).</li>
+<li>Change <b>Today</b> at the top to move time forward and watch reminders and escalations build up.</li>
+<li>Want to see a real email? Open <b>Email outbox</b>, type your email and click <b>Send email</b>.</li>
 <li><b>Reset demo</b> starts over. The original data is never changed.</li>
 </ol>
 </div>
