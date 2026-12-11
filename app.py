@@ -12,6 +12,14 @@ import logic
 load_dotenv(".env")
 st.set_page_config(page_title="Hiring Request Tracker", layout="wide")
 
+# On Streamlit Cloud, read the Secrets box on every run, so newly saved settings work without a restart.
+try:
+    for _k, _v in st.secrets.items():
+        if isinstance(_v, str):
+            os.environ[_k] = _v
+except Exception:
+    pass  # running locally with no secrets file: .env is used instead
+
 # ---------- Slack look ----------
 st.markdown("""
 <style>
@@ -300,8 +308,9 @@ with email_tab:
             except Exception as err:
                 st.error(f"Email failed: {err}")
         if not ready:
-            st.caption("To enable: add GMAIL_ADDRESS, GMAIL_APP_PASSWORD and EMAIL_TO "
-                       "(plus EMAIL_ALLOWLIST for other addresses) to .env or the Streamlit secrets.")
+            missing = [k for k in ("GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "EMAIL_TO") if not os.getenv(k)]
+            st.caption(f"To enable, add to .env or the Streamlit secrets: {', '.join(missing)} "
+                       "(plus EMAIL_ALLOWLIST for other addresses). Names only are shown here, never values.")
 
     with st.container(height=500):
         for e in emails:
