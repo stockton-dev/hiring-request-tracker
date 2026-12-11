@@ -63,9 +63,15 @@ def get_client():
     return anthropic.Anthropic()
 
 
+# Fingerprint of the rules: when logic.py changes, saved AI messages are rewritten.
+with open(logic.__file__, "rb") as _f:
+    import hashlib
+    RULES_VERSION = hashlib.sha256(_f.read()).hexdigest()[:12]
+
+
 @st.cache_data(show_spinner="Claude is writing the latest messages...")
-def ai_message(req_id, today, acts):
-    """Cached per request, date and clicked actions, so Claude is only called when something changes."""
+def ai_message(req_id, today, acts, rules_version=RULES_VERSION):
+    """Cached per request, date, clicked actions and rules version, so Claude is only called when something changes."""
     req = BASE[req_id]
     for action, d, comment in acts:
         if date.fromisoformat(d) <= today:
