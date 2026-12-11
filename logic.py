@@ -212,17 +212,33 @@ def allowed_recipients():
     return list(dict.fromkeys(a.strip() for a in raw if a.strip()))
 
 
-def gmail_sender(subject, body, to=None):
+VISITOR_FOOTER = ("\n\n—\nThis is a test alert from the Hiring Request Tracker demo "
+                  "(https://hiring-request-tracker.streamlit.app). It was sent because this address "
+                  "was entered on the demo page. No action is needed.")
+
+
+def valid_email(addr):
+    import re
+    return bool(re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[A-Za-z]{2,}", addr or ""))
+
+
+def gmail_sender(subject, body, to=None, visitor=False):
     """Real sender: Gmail SMTP from GMAIL_ADDRESS (app password in GMAIL_APP_PASSWORD).
-    `to` defaults to EMAIL_TO and must be on the allowed list."""
+    `to` defaults to EMAIL_TO and must be on the allowed list, unless a demo visitor typed
+    their own address (visitor=True): then it must look valid and a demo footer is added.
+    Visitors never choose the text; the app limits how many they can send."""
     import os
     import smtplib
     from email.message import EmailMessage
 
     msg = EmailMessage()
     msg["From"] = os.environ["GMAIL_ADDRESS"]
-    to = to or os.environ["EMAIL_TO"]
-    if to not in allowed_recipients():
+    to = (to or "").strip() if visitor else (to or os.environ["EMAIL_TO"]).strip()
+    if visitor:
+        if not valid_email(to):
+            raise ValueError("Please enter a valid email address")
+        body += VISITOR_FOOTER
+    elif to not in allowed_recipients():
         raise ValueError(f"{to} is not on the allowed recipient list")
     msg["To"] = to
     msg["Subject"] = subject

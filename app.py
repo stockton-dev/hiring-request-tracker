@@ -281,6 +281,19 @@ with tracker_tab:
     st.dataframe(df, hide_index=True, width="stretch")
 
 # ---------- Email ----------
+VISITOR_LIMIT, DAILY_LIMIT = 3, 20
+
+
+@st.cache_resource
+def _email_counter():
+    return {}
+
+
+def daily_email_count():
+    """Shared by all visitors of the hosted demo; resets each day."""
+    return _email_counter().setdefault(date.today().isoformat(), {"count": 0})
+
+
 with email_tab:
     emails = sorted((e for r in requests for e in logic.email_alerts(r, today)),
                     key=lambda e: e["sent_at"], reverse=True)
@@ -300,13 +313,31 @@ with email_tab:
             format_func=lambda e: f"{'⬆️ ' if e['escalated'] else ''}{e['sent_at']} · {e['subject']}")
         to = st.selectbox(f"Send to (stands in for: {pick['to']})", allowed or ["(none set)"],
                           disabled=not ready)
+        own = st.text_input("Or send it to your own email to try it (optional)",
+                            placeholder="you@company.com", disabled=not ready)
+        sent_here = st.session_state.setdefault("emails_sent_here", 0)
+        day = daily_email_count()
         if st.button("Send email", disabled=not ready):
-            try:
-                logic.send_email(pick["subject"], pick["body"],
-                                 lambda subj, body: logic.gmail_sender(subj, body, to=to))
-                st.success(f"Sent \"{pick['subject']}\" to {to}")
-            except Exception as err:
-                st.error(f"Email failed: {err}")
+            visitor = bool(own.strip())
+            target = own.strip() if visitor else to
+            if visitor and not logic.valid_email(target):
+                st.error("Please enter a valid email address.")
+            elif sent_here >= VISITOR_LIMIT:
+                st.error(f"Limit reached: {VISITOR_LIMIT} test emails per visitor.")
+            elif day["count"] >= DAILY_LIMIT:
+                st.error("The demo's daily email limit is reached. Please try again tomorrow.")
+            else:
+                try:
+                    logic.send_email(pick["subject"], pick["body"],
+                                     lambda subj, body: logic.gmail_sender(subj, body, to=target,
+                                                                           visitor=visitor))
+                    st.session_state.emails_sent_here += 1
+                    day["count"] += 1
+                    st.success(f"Sent \"{pick['subject']}\" to {target}")
+                except Exception as err:
+                    st.error(f"Email failed: {err}")
+        st.caption(f"Test emails are limited to {VISITOR_LIMIT} per visitor and {DAILY_LIMIT} per day. "
+                   "The text is always the tracker alert above.")
         if not ready:
             missing = [k for k in ("GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "EMAIL_TO") if not os.getenv(k)]
             st.caption(f"To enable, add to .env or the Streamlit secrets: {', '.join(missing)} "

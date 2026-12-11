@@ -11,7 +11,7 @@ Run the tests with `.venv/bin/python -m pytest -v`. Today is fixed at the export
 | 5. Demo polish | 2026-12-11 | 2 | ✅ 2 passed | 30 / 30 |
 | 6. Approval chain handoffs | 2026-12-11 | 8 | ✅ 8 passed (1 bug fixed) | 38 / 38 |
 | 7. Review & approve in Slack | 2026-12-11 | 16 | ✅ 16 passed (2 bugs fixed, 1 test updated) | 54 / 54 |
-| 8. Escalation + Need more info | 2026-12-11 | 15 | ✅ 15 passed (2 older tests updated) | 69 / 69 |
+| 8. Escalation + Need more info | 2026-12-11 | 17 | ✅ 17 passed (2 older tests updated, 1 bug fixed) | 71 / 71 |
 
 ---
 
@@ -223,9 +223,11 @@ The tests use a fake client, so they never call the real API. The fake's reply s
 - Step 4: REQ-102's reminder #11 is now an escalation to `@Head of People`.
 - Step 5: the summary has 2 new counts, escalations = 14 (REQ-102: 8, REQ-103: 6) and waiting on requester = 0.
 
+**Visitor test emails (added later):** visitors can type their own address to receive the alert. The text is fixed (the tracker alert plus a "this is a demo" footer), with a limit of 3 per visitor and 20 per day, and the address must be valid. 2 tests: invalid addresses are rejected, and the footer is added. Bug fixed: an empty address fell back to EMAIL_TO instead of being rejected. A headless check with a fake mail server showed a bad address rejected, 3 sent and the 4th blocked.
+
 **Headless click-through:** the escalation card shows. Need more info on REQ-102 makes Waiting on HR go 3 → 2, the question appears in Requester DMs, the answer appears in #hr-approvals and Waiting on HR goes back to 3, then Approve sends it to Finance. Send email is disabled until Gmail is set up.
 
 ---
 
 ## Final status
-✅ **69 / 69 tests passing across all 8 steps.** Still open: ⏳ the real Gmail test email (Step 3), which needs the Gmail settings in `.env`.
+✅ **71 / 71 tests passing across all 8 steps.** Still open: ⏳ the real Gmail test email (Step 3), which needs the Gmail settings in `.env`.

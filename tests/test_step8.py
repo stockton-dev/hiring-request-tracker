@@ -120,3 +120,32 @@ def test_email_only_to_allowed_recipients(monkeypatch):
     monkeypatch.setenv("GMAIL_APP_PASSWORD", "x")
     with pytest.raises(ValueError):            # rejected before any connection is made
         logic.gmail_sender("s", "b", to="stranger@example.com")
+
+
+def test_visitor_address_must_be_valid(monkeypatch):
+    monkeypatch.setenv("GMAIL_ADDRESS", "me@example.com")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "x")
+    for bad in ["", "not-an-email", "a@b", "a@b.com, c@d.com", "x <a@b.com>"]:
+        with pytest.raises(ValueError):
+            logic.gmail_sender("s", "b", to=bad, visitor=True)
+    assert logic.valid_email("marie@company.com")
+
+
+def test_visitor_email_gets_demo_footer(monkeypatch):
+    sent = {}
+
+    class FakeSMTP:
+        def __init__(self, *a): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def login(self, *a): pass
+        def send_message(self, msg): sent["to"], sent["body"] = msg["To"], msg.get_content()
+
+    import smtplib
+    monkeypatch.setattr(smtplib, "SMTP_SSL", FakeSMTP)
+    monkeypatch.setenv("GMAIL_ADDRESS", "me@example.com")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "x")
+    monkeypatch.delenv("EMAIL_ALLOWLIST", raising=False)
+    logic.gmail_sender("Subject", "Alert text", to="marie@company.com", visitor=True)
+    assert sent["to"] == "marie@company.com"
+    assert sent["body"].startswith("Alert text") and "test alert from the Hiring Request Tracker demo" in sent["body"]
