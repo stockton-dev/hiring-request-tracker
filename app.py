@@ -164,14 +164,22 @@ TUTORIAL = "video/tutorial.mp4"
 
 
 @st.dialog("How it works: video tutorial", width="large")
-def show_tutorial():
-    st.video(TUTORIAL, autoplay=True)
+def show_tutorial(autoplay=True):
+    if not autoplay:
+        st.caption("New here? Watch this 3-minute walkthrough, or close this window to explore on your own. "
+                   "You can open it again anytime with **▶ Watch tutorial** at the top right.")
+    st.video(TUTORIAL, autoplay=autoplay)
 
 
 t_left, t_right = st.columns([5, 1], vertical_alignment="center")
 t_left.title("Hiring Request Tracker")
-if os.path.exists(TUTORIAL) and t_right.button("▶ Watch tutorial", type="primary", width="stretch"):
-    show_tutorial()
+if os.path.exists(TUTORIAL):
+    if t_right.button("▶ Watch tutorial", type="primary", width="stretch"):
+        show_tutorial()
+    elif not st.session_state.get("tutorial_shown"):
+        # Open once per visit. Browsers block sound on autoplay, so the visitor presses play.
+        st.session_state.tutorial_shown = True
+        show_tutorial(autoplay=False)
 s = logic.summary(requests, today)
 cols = st.columns(8)
 cols[0].metric("Requests", s["total"])

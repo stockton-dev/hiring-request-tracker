@@ -147,6 +147,8 @@ with sync_playwright() as p:
     page.get_by_text("Hiring Request Tracker").first.wait_for(timeout=60000)
     page.wait_for_function("!document.querySelector('[data-testid=\"stStatusWidget\"]')", timeout=90000)
     page.wait_for_timeout(1500)
+    page.keyboard.press("Escape")       # close the welcome tutorial pop-up
+    page.wait_for_timeout(800)
     # Everything before the first scene is cut later.
     lead = time.monotonic() - t_video
     timeline = run(page)
