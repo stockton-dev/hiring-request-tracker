@@ -1,4 +1,5 @@
 import html
+import json
 import os
 from datetime import date
 
@@ -87,6 +88,24 @@ def ai_message(req_id, today, acts, rules_version=RULES_VERSION):
     return logic.write_message(req, today, get_client())
 
 
+@st.cache_data(show_spinner="Gatekeeper is checking today's emails...")
+def urgency_check(payload_json):
+    """AI urgency check, cached per payload. None = use the safe default."""
+    try:
+        return logic.ai_urgency(json.loads(payload_json), get_client())
+    except Exception:
+        return None
+
+
+@st.cache_data(show_spinner="Sorting the inbox...")
+def intent_check(subject, body):
+    """AI intent check for an incoming email, cached per text. None = a person sorts it."""
+    try:
+        return logic.ai_intent(subject, body, get_client())
+    except Exception:
+        return None
+
+
 # ---------- Sidebar: workspace + channels ----------
 with st.sidebar:
     st.markdown('<div class="ws">Impiricus</div>', unsafe_allow_html=True)
@@ -106,13 +125,18 @@ def needs_action_in(channel):
 
 channels = list(logic.CHANNELS.values())
 with st.sidebar:
+    # The counts in the labels change after a decision, which makes Streamlit treat the list as new
+    # and jump back to the first channel. Remembering the pick keeps you in the same channel.
     channel = st.radio(
-        "Channels", channels,
+        "Channels", channels, index=channels.index(st.session_state.get("channel", channels[0])),
         format_func=lambda c: f"{c}  ({needs_action_in(c)})" if needs_action_in(c) else c,
     )
+    st.session_state.channel = channel
     st.caption("(n) = requests waiting for a decision in that channel.")
     if st.button("↺ Reset demo"):
         st.session_state.actions = {}
+        st.session_state.inbox_done = {}
+        st.session_state.inbox_extra = []
         st.rerun()
 
     st.markdown("""
@@ -127,6 +151,8 @@ with st.sidebar:
 <li>Need more info? The question goes to the person who asked (see <b>Requester DMs</b>). The clock pauses until they answer, then the answer goes back to the approver.</li>
 <li>No answer in 2 days? A reminder goes out, then an email. Still nothing after 2 emails? It goes to their manager (marked ⬆️ escalated).</li>
 <li>Change <b>Today</b> at the top to move time forward and watch reminders and escalations build up.</li>
+<li>Before any email goes out, the <b>gatekeeper</b> decides: send now, add to the daily digest, hold for a person, or drop. Each one shows why (see <b>Email outbox</b>).</li>
+<li>Replies coming in are sorted in the <b>Inbox</b> tab. The approver confirms with one click; the AI never decides on its own.</li>
 <li>Want to see a real email? Open <b>Email outbox</b>, type your email and click <b>Send email</b>.</li>
 <li><b>Reset demo</b> starts over. The original data is never changed.</li>
 </ol>
@@ -134,7 +160,18 @@ with st.sidebar:
 """, unsafe_allow_html=True)
 
 # ---------- Header + counts ----------
-st.title("Hiring Request Tracker")
+TUTORIAL = "video/tutorial.mp4"
+
+
+@st.dialog("How it works: video tutorial", width="large")
+def show_tutorial():
+    st.video(TUTORIAL, autoplay=True)
+
+
+t_left, t_right = st.columns([5, 1], vertical_alignment="center")
+t_left.title("Hiring Request Tracker")
+if os.path.exists(TUTORIAL) and t_right.button("▶ Watch tutorial", type="primary", width="stretch"):
+    show_tutorial()
 s = logic.summary(requests, today)
 cols = st.columns(8)
 cols[0].metric("Requests", s["total"])
@@ -154,7 +191,8 @@ for r in requests:
     if w:
         ai[(w["request_id"], w["sent_at"], w["recipient"])] = w
 
-slack_tab, tracker_tab, email_tab = st.tabs(["💬 Slack", "📋 Tracker", "✉ Email outbox"])
+slack_tab, tracker_tab, email_tab, inbox_tab = st.tabs(
+    ["💬 Slack", "📋 Tracker", "✉ Email outbox", "📥 Inbox"])
 
 # ---------- Slack ----------
 with slack_tab:
@@ -303,16 +341,58 @@ with email_tab:
         w = ai.get((e["request_id"], e["sent_at"], e["recipient"]))
         if w and w["source"] == "ai":
             e["body"], e["ai"] = w["message"], True
-    st.caption(f"{len(emails)} email alerts sent because a Slack nudge got no response within 48 hours")
+    # ----- Gatekeeper: today's emails -----
+    base_reqs = [BASE[rid] for rid in BASE]
+    decisions = logic.gatekeep(requests, base_reqs, today,
+                               urgency=lambda p: urgency_check(json.dumps(p, sort_keys=True)))
+    digest_list = logic.digests(decisions, requests, today)
+    BADGE = {"send_now": "✅ Send now", "digest": "🗂 Daily digest", "hold": "⏸ Held for a person",
+             "drop": "🚫 Dropped"}
+    SOURCE = {"rules": "rule", "ai": "AI ✨", "fallback": "safe default"}
+    st.subheader(f"Today's emails · {today:%b %d}")
+    actual = sum(d["decision"] == "send_now" for d in decisions) + len(digest_list)
+    g = st.columns(5)
+    g[0].metric("Without gatekeeper", len(decisions))
+    g[1].metric("Emails going out", actual)
+    g[2].metric("Sent now", sum(d["decision"] == "send_now" for d in decisions))
+    g[3].metric("In digests", sum(d["decision"] == "digest" for d in decisions))
+    g[4].metric("Held / dropped", sum(d["decision"] in ("hold", "drop") for d in decisions))
+    st.caption("The gatekeeper checks each email before it goes out. Rules decide anything that must be exact; "
+               "the AI only decides send now vs. digest, and if it's unsure or unavailable the email sends now. "
+               "Escalations can never be held back by the AI.")
+    if not decisions:
+        st.info("No emails due today. Move Today forward to see some.")
+    for d in decisions:
+        with st.container(border=True):
+            c1, c2 = st.columns([1.3, 4])
+            c1.markdown(f"**{BADGE[d['decision']]}**  \n{'⬆️ ' if d.get('escalated') else ''}{d['request_id']} → {d['to']}")
+            c2.markdown(f"{html.escape(d['reason'])}  \n"
+                        f"<span style='color:#616061;font-size:12px'>Decided by: {SOURCE[d['source']]} · "
+                        f"{d['stage']} step · waiting {d['days_waiting']} days</span>", unsafe_allow_html=True)
+            if d["payload"]:
+                with c2.expander("What the AI saw"):
+                    st.json(d["payload"])
+
+    if digest_list:
+        st.markdown(f"**Daily digests** (one email per person, sent at {logic.DIGEST_HOUR})")
+        for dg in digest_list:
+            with st.expander(f"🗂 To: {dg['to']} · {dg['subject']}"):
+                st.text(dg["body"])
+    else:
+        st.caption("No daily digest today: everything due is urgent. Set Today to Nov 5 to see one.")
+    st.divider()
+    st.caption(f"Email history: {len(emails)} email alerts sent because a Slack nudge got no response within 48 hours")
 
     allowed = logic.allowed_recipients()
     ready = bool(os.getenv("GMAIL_ADDRESS") and os.getenv("GMAIL_APP_PASSWORD") and allowed)
     if emails:
         st.markdown("**Send a real email from your Gmail** (one email per click)")
-        esc = [e for e in emails if e["escalated"]]
+        options = [dict(dg, escalated=False, kind="digest") for dg in digest_list] + emails
+        esc = [e for e in options if e["escalated"]]
         pick = st.selectbox(
-            "Which alert", emails, index=emails.index(esc[0]) if esc else 0,
-            format_func=lambda e: f"{'⬆️ ' if e['escalated'] else ''}{e['sent_at']} · {e['subject']}")
+            "Which email", options, index=options.index(esc[0]) if esc else 0,
+            format_func=lambda e: (f"🗂 Digest · {e['subject']}" if e.get("kind") == "digest" else
+                                   f"{'⬆️ ' if e['escalated'] else ''}{e['sent_at']} · {e['subject']}"))
         to = st.selectbox(f"Send to (stands in for: {pick['to']})", allowed or ["(none set)"],
                           disabled=not ready)
         own = st.text_input("Or send it to your own email to try it (optional)",
@@ -349,3 +429,59 @@ with email_tab:
         for e in emails:
             st.markdown(f"**{'⬆️ ' if e['escalated'] else ''}✉ To: {e['to']}** · {e['sent_at']}  \n**{e['subject']}**  \n"
                         f"{'✨ ' if e.get('ai') else ''}{e['body']}")
+
+
+# ---------- Inbox: incoming replies, sorted ----------
+INTENT_LIMIT = 10
+
+with inbox_tab:
+    st.subheader("Incoming email, sorted")
+    st.caption("Replies to tracker emails land here. Code finds the request ID and checks who sent it; the AI "
+               "only judges what the email asks for. Nothing is approved or rejected until the approver "
+               "clicks Confirm. Anything unclear goes to a person.")
+    done = st.session_state.setdefault("inbox_done", {})
+    mails = logic.sample_inbox(today) + st.session_state.setdefault("inbox_extra", [])
+    LABEL = {"suggest": "👉 Suggested action", "auto_reply": "↩️ Auto-replied", "person": "🙋 Needs a person"}
+
+    for mail in mails:
+        t = logic.triage(mail, requests, today, intent=intent_check)
+        with st.container(border=True):
+            c1, c2 = st.columns([2.2, 3])
+            c1.markdown(f"**From:** {html.escape(mail['from'])}  \n**{html.escape(mail['subject'])}**  \n"
+                        f"{html.escape(mail['body'])}")
+            if mail["id"] in done:
+                c2.markdown(f"**✔ Confirmed**  \n{html.escape(done[mail['id']])}")
+                continue
+            ai_note = (f" · AI read it as **{t['intent']}** ({t['confidence']:.0%} sure)"
+                       if t["intent"] else "")
+            c2.markdown(f"**{LABEL[t['decision']]}**{ai_note}  \n{html.escape(t['reason'])}")
+            if t["reply"]:
+                c2.caption(f"Reply sent: {t['reply']}")
+            if t["decision"] == "suggest":
+                if c2.button("Confirm", key=f"ok_{mail['id']}", type="primary"):
+                    action, comment = t["action"]
+                    st.session_state.actions.setdefault(t["request_id"], []).append(
+                        (action, today.isoformat(), comment))
+                    done[mail["id"]] = t["reason"].replace("Waiting for the approver to confirm.", "").strip()
+                    st.toast(f"{t['request_id']} updated from email → see the Slack channels")
+                    st.rerun()
+
+    st.markdown("**Try it: write a pretend reply**")
+    senders = (["hr.approver@company.com", "finance.approver@company.com"]
+               + [logic.requester_address(r) for r in requests] + ["someone.else@company.com"])
+    with st.form("new_mail", clear_on_submit=True):
+        f_from = st.selectbox("From", senders)
+        f_subj = st.text_input("Subject", placeholder="Re: REQ-106")
+        f_body = st.text_area("Message", placeholder="Approved, thanks!")
+        tries = st.session_state.setdefault("intent_tries", 0)
+        if st.form_submit_button("Add to inbox"):
+            if not (f_subj.strip() or f_body.strip()):
+                st.warning("Write a subject or message first.")
+            elif tries >= INTENT_LIMIT:
+                st.error(f"Limit reached: {INTENT_LIMIT} test emails per visitor.")
+            else:
+                st.session_state.intent_tries += 1
+                st.session_state.inbox_extra.append(
+                    {"id": f"v{len(st.session_state.inbox_extra) + 1}", "from": f_from,
+                     "subject": f_subj.strip(), "body": f_body.strip()[:1000], "received": today})
+                st.rerun()

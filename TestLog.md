@@ -12,6 +12,7 @@ Run the tests with `.venv/bin/python -m pytest -v`. Today is fixed at the export
 | 6. Approval chain handoffs | 2026-12-11 | 8 | ✅ 8 passed (1 bug fixed) | 38 / 38 |
 | 7. Review & approve in Slack | 2026-12-11 | 16 | ✅ 16 passed (2 bugs fixed, 1 test updated) | 54 / 54 |
 | 8. Escalation + Need more info | 2026-12-11 | 17 | ✅ 17 passed (2 older tests updated, 1 bug fixed) | 71 / 71 |
+| 9. Email gatekeeper + digest + inbox sorter | 2026-12-11 | 24 | ✅ 24 passed | 95 / 95 |
 
 ---
 
@@ -230,4 +231,18 @@ The tests use a fake client, so they never call the real API. The fake's reply s
 ---
 
 ## Final status
-✅ **71 / 71 tests passing across all 8 steps.** Still open: ⏳ the real Gmail test email (Step 3), which needs the Gmail settings in `.env`.
+## Step 9: Email gatekeeper, daily digest and inbox sorter
+
+- **Outgoing:** each email due today gets one decision: send now, daily digest, hold for a person, or drop, with a reason.
+  - Rules decide first: drop if decided, paused or moved on; escalations always send now; confidential requests send now and skip the AI; incomplete forms are held.
+  - The AI only decides send now vs. digest, using safe fields only. If it is unsure (under 75%) or unavailable, the email sends now.
+- **Daily digest:** one summary email per person for their non-urgent items.
+- **Incoming:** code finds the request ID and checks the sender; the AI only judges intent.
+  - Results: a suggestion the approver confirms, an automatic status reply, or a person sorts it.
+  - Confidential mail is never sent to the AI.
+- **Checked in the local preview with the real AI:**
+  - Nov 5: 3 escalations sent now, REQ-107 held, REQ-108 put in HR's digest.
+  - All 6 sample inbox emails sorted as expected.
+  - Confirm approved REQ-106, and the gatekeeper then dropped its queued email.
+
+✅ **95 / 95 tests passing across all 9 steps.** Still open: ⏳ the real Gmail test email (Step 3), which needs the Gmail settings in `.env`.

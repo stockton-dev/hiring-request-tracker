@@ -503,3 +503,257 @@ def review_details(req, today):
             ("HR notes", hr["notes"] or "—"),
         ]
     return rows
+
+
+# ---- Step 9: email gatekeeper (outgoing) + inbox sorter (incoming) ----
+# Rules decide anything that must be exact. AI only judges grey areas, and its answer is
+# checked: if it's unclear, unsure or unavailable, the safe default is used.
+
+import re
+
+DIGEST_HOUR = "9:00"
+MIN_CONFIDENCE = 0.75
+URGENCY_PROMPT = (
+    "You decide whether a hiring-tracker reminder email should go out now, or wait for the "
+    "approver's daily digest (one summary email at 9:00). Send now when waiting longer could "
+    "hurt: the target start date is close (about 30 days or less), it has waited 6+ days, or "
+    "several reminders were ignored. Otherwise the digest is fine. Use only the JSON fields given. "
+    'Reply with JSON only: {"decision": "send_now" or "digest", "reason": "<one short sentence>", '
+    '"confidence": <0 to 1>}'
+)
+INTENT_PROMPT = (
+    "You sort replies sent to a hiring-request tracker inbox. Read the email and say what the "
+    "sender wants. intent is one of: approve (they approve the request), reject (they turn it "
+    "down), question (an approver needs more information before deciding), answer (the requester "
+    "answers a question they were asked), status (asking where the request is), other (anything "
+    "else, or unclear). Judge only the text; do not guess. "
+    'Reply with JSON only: {"intent": "...", "reason": "<one short sentence>", "confidence": <0 to 1>}'
+)
+INTENTS = {"approve", "reject", "question", "answer", "status", "other"}
+
+
+def _ask_json(client, system, payload):
+    """One model call that must return a JSON object. Returns None if anything is off."""
+    try:
+        resp = client.messages.create(
+            model=MODEL, max_tokens=1024, system=system, output_config={"effort": "low"},
+            messages=[{"role": "user", "content": json.dumps(payload)}])
+        text = "".join(b.text for b in resp.content if b.type == "text")
+        m = re.search(r"\{.*\}", text, re.S)
+        if resp.stop_reason != "end_turn" or not m:
+            return None
+        out = json.loads(m.group(0))
+        out["confidence"] = float(out.get("confidence", 0))
+        return out
+    except Exception:
+        return None
+
+
+def ai_urgency(payload, client):
+    """AI: send now or digest? Returns a checked answer, or None to use the safe default."""
+    out = _ask_json(client, URGENCY_PROMPT, payload)
+    if not out or out.get("decision") not in ("send_now", "digest"):
+        return None
+    return out
+
+
+def ai_intent(subject, body, client):
+    """AI: what does this incoming email want? Returns a checked answer, or None."""
+    out = _ask_json(client, INTENT_PROMPT, {"subject": subject, "body": body})
+    if not out or out.get("intent") not in INTENTS:
+        return None
+    return out
+
+
+def _email_to(req, owner, escalated):
+    if escalated:
+        return MANAGERS[owner]
+    return req["requester"]["name"] if owner == "Requester" else route(req, owner)
+
+
+def gatekeep(requests, base_requests, today, urgency=lambda payload: None):
+    """Today's emails, each with a decision: send_now / digest / hold / drop, and a reason.
+    A request gets an email today if a reminder is overdue (48h+ with no response).
+    `base_requests` is what the scheduler originally queued from; if a queued email no longer
+    applies (decided, paused, moved on), it's dropped. `urgency(payload)` is the AI check."""
+    base = {r["request_id"]: r for r in base_requests}
+    out = []
+    for req in requests:
+        rid = req["request_id"]
+        s = status(req, today)
+        sent = nudges(req, today)
+        queued = bool(nudges(base[rid], today)) if rid in base else False
+        if not sent:
+            if not queued:
+                continue  # nothing due either way
+            bs = status(base[rid], today)
+            # Rule: a queued email that no longer applies is dropped, with the reason.
+            if s["owner"] is None:
+                decided = req["finance_step"]
+                reason = f"Already {s['stage'].lower()} on {decided['status_since']}, so no reminder is needed."
+            elif s["owner"] == "Requester":
+                reason = f"Paused: waiting for the requester to answer {open_question(req)['step']}'s question."
+            else:
+                reason = f"Moved on: now at the {s['stage']} step, and no reminder is due there yet."
+            out.append({"request_id": rid, "to": _email_to(base[rid], bs["owner"], False),
+                        "stage": bs["stage"], "days_waiting": bs["hours_waiting"] // 24,
+                        "decision": "drop", "reason": reason, "source": "rules", "escalated": False,
+                        "payload": None})
+            continue
+
+        last = sent[-1]
+        days = s["hours_waiting"] // 24
+        start_in = (date.fromisoformat(req["target_start_date"]) - today).days
+        item = {"request_id": rid, "to": _email_to(req, s["owner"], last["escalated"]),
+                "stage": s["stage"], "days_waiting": days, "escalated": last["escalated"],
+                "reminders": last["nudge_number"], "start_in": start_in, "payload": None}
+        if last["escalated"]:
+            item.update(decision="send_now", source="rules",
+                        reason=f"Escalated to the {MANAGERS[s['owner']]} after {ESCALATE_AFTER} ignored reminders. "
+                               "Escalations always send right away.")
+        elif req["confidential_backfill"]:
+            item.update(decision="send_now", source="rules",
+                        reason="Confidential: sent on its own to the restricted list only. Nothing goes to the AI.")
+        elif "MISSING FIELD" in s["flags"]:
+            item.update(decision="hold", source="rules",
+                        reason="The form is missing the ELT / pre-approval answer. Held so a person can fix "
+                               "the form before the approver is chased.")
+        else:
+            payload = {"request_id": rid, "request_type": req["request_type"], "stage": s["stage"],
+                       "days_waiting": days, "reminders_ignored": last["nudge_number"],
+                       "days_until_target_start": start_in}
+            item["payload"] = payload
+            ai = urgency(payload)
+            if ai is None:
+                item.update(decision="send_now", source="fallback",
+                            reason="AI check unavailable, so it sends now as normal (safe default).")
+            elif ai["confidence"] < MIN_CONFIDENCE:
+                item.update(decision="send_now", source="fallback",
+                            reason=f"AI wasn't sure ({ai['confidence']:.0%}), so it sends now (safe default).")
+            else:
+                item.update(decision=ai["decision"], source="ai", reason=ai.get("reason", ""))
+        out.append(item)
+    order = {"send_now": 0, "hold": 1, "digest": 2, "drop": 3}
+    return sorted(out, key=lambda i: (order[i["decision"]], i["request_id"]))
+
+
+def digests(decisions, requests, today):
+    """One summary email per person, combining their 'digest' items. Also lists their other
+    open requests that aren't overdue yet, so the digest is a full picture of their queue."""
+    by_to = {}
+    for d in decisions:
+        if d["decision"] == "digest":
+            by_to.setdefault(d["to"], []).append(d)
+    out = []
+    for to, items in by_to.items():
+        listed = {i["request_id"] for i in items}
+        also = []
+        for r in requests:
+            s = status(r, today)
+            if s["owner"] and r["request_id"] not in listed and _email_to(r, s["owner"], False) == to:
+                also.append((r, s))
+        req_by_id = {r["request_id"]: r for r in requests}
+        lines = [f"Good morning. {len(items)} hiring request(s) are overdue for your review:", ""]
+        for i in items:
+            r = req_by_id[i["request_id"]]
+            lines.append(f"- {i['request_id']} ({_role(r)}): {i['stage']} step, waiting {i['days_waiting']} days, "
+                         f"target start {r['target_start_date']}")
+        if also:
+            lines += ["", "Also waiting on you:"]
+            lines += [f"- {r['request_id']} ({_role(r)}): {s['stage']} step, waiting {s['hours_waiting'] // 24} days"
+                      for r, s in also]
+        lines += ["", "Please review them in the tracker. Urgent items are always emailed right away."]
+        out.append({"to": to, "items": items, "also": [r["request_id"] for r, _ in also],
+                    "subject": f"Daily digest: {len(items)} hiring request(s) waiting on you ({to})",
+                    "body": "\n".join(lines), "sent_at": f"{today} {DIGEST_HOUR}"})
+    return out
+
+
+# Who an email is from. A real system checks the sender against the company directory;
+# here it's a fixed list. The AI never decides who someone is.
+APPROVER_ADDRESSES = {"hr.approver@company.com": "HR", "finance.approver@company.com": "Finance"}
+
+
+def requester_address(req):
+    return req["requester"]["name"].lower().replace(" ", ".") + "@company.com"
+
+
+def sample_inbox(today):
+    """Replies that arrived in the tracker's inbox today (demo data)."""
+    mails = [
+        ("finance.approver@company.com", "Re: Action needed: REQ-106",
+         "Numbers look fine to me. Approved, go ahead."),
+        ("hr.approver@company.com", "Re: REQ-107",
+         "Before I sign off: was this role pre-approved by an ELT member? The form left it blank."),
+        ("ravi.menon@company.com", "Any update on REQ-102?",
+         "Hi, just checking where my request is. It's been a few weeks."),
+        ("dev.rao@company.com", "REQ-108",
+         "Approved REQ-108, please move it along to Finance."),
+        ("finance.approver@company.com", "REQ-103 thoughts",
+         "Let's talk about this backfill on Thursday before deciding."),
+        ("events@company.com", "Team lunch on Friday",
+         "Pizza in the kitchen at noon. Reply if you have dietary needs."),
+    ]
+    return [{"id": f"m{i}", "from": f, "subject": s, "body": b, "received": today}
+            for i, (f, s, b) in enumerate(mails, 1)]
+
+
+def triage(mail, requests, today, intent=lambda subject, body: None):
+    """Sort one incoming email. Returns a suggestion the right person confirms with one click,
+    an automatic status reply, or 'person' (a human looks at it), always with a reason.
+    The AI only reads the email's text to judge intent; code checks the request and the sender."""
+    out = {"id": mail["id"], "request_id": None, "intent": None, "confidence": None,
+           "decision": "person", "action": None, "source": "rules", "reply": None}
+    ids = sorted(set(re.findall(r"REQ-\d{3}", mail["subject"] + " " + mail["body"])))
+    by_id = {r["request_id"]: r for r in requests}
+    if not ids:
+        return {**out, "reason": "No request ID (like REQ-104) found, so it isn't about a hiring request."}
+    if len(ids) > 1:
+        return {**out, "reason": f"Mentions more than one request ({', '.join(ids)}). A person should split it."}
+    rid = ids[0]
+    out["request_id"] = rid
+    if rid not in by_id:
+        return {**out, "reason": f"{rid} doesn't exist in the tracker."}
+    req = by_id[rid]
+    if req["confidential_backfill"]:
+        return {**out, "reason": "Confidential request: not sent to the AI. Forwarded to the restricted "
+                                 "HR/Finance list for a person to handle."}
+
+    sender = mail["from"].strip().lower()
+    role = APPROVER_ADDRESSES.get(sender) or ("Requester" if sender == requester_address(req) else None)
+
+    ai = intent(mail["subject"], mail["body"])
+    if ai is None:
+        return {**out, "reason": "AI check unavailable, so a person sorts it (safe default)."}
+    out.update(intent=ai["intent"], confidence=ai["confidence"], source="ai")
+    if ai["confidence"] < MIN_CONFIDENCE or ai["intent"] == "other":
+        return {**out, "reason": f"Unclear what the sender wants ({ai.get('reason', '')}). A person sorts it."}
+
+    s = status(req, today)
+    if ai["intent"] == "status":
+        if role is None:
+            return {**out, "reason": "Status question from someone outside this request. A person replies."}
+        where = (f"is {s['stage'].lower()}" if s["owner"] is None else
+                 f"is waiting on {s['owner']} ({s['hours_waiting'] // 24} days so far)")
+        return {**out, "decision": "auto_reply", "reason": "Status question from someone on this request.",
+                "reply": f"{rid} ({_role(req)}) {where}. You'll be told as soon as it moves."}
+    if s["owner"] is None:
+        return {**out, "reason": f"{rid} is already {s['stage'].lower()}. A person checks the reply."}
+    if ai["intent"] == "answer":
+        if role != "Requester" or s["owner"] != "Requester":
+            return {**out, "reason": "Looks like an answer, but there's no open question from this sender."}
+        return {**out, "decision": "suggest", "action": ("reply", mail["body"]),
+                "reason": f"The requester answered {open_question(req)['step']}'s question."}
+    # approve / reject / question: only the approver of the current step may do these.
+    if s["owner"] == "Requester":
+        return {**out, "reason": f"{rid} is waiting for the requester's answer, so it can't be decided yet."}
+    if role != s["owner"]:
+        who = "the requester" if role == "Requester" else (role or "someone outside the approval chain")
+        return {**out, "reason": f"Sent by {who}, but only the {s['owner']} approver can "
+                                 f"{ai['intent']} at this step. A person checks it."}
+    action = {"approve": ("approve", None), "reject": ("reject", mail["body"]),
+              "question": ("info", mail["body"])}[ai["intent"]]
+    what = {"approve": f"Approve {rid}", "reject": f"Reject {rid}",
+            "question": f"Send the question to {rid}'s requester (Need more info)"}[ai["intent"]]
+    return {**out, "decision": "suggest", "action": action,
+            "reason": f"{what} at the {s['owner']} step. Waiting for the approver to confirm."}
