@@ -11,6 +11,7 @@ Run the tests with `.venv/bin/python -m pytest -v`. Today is fixed at the export
 | 5. Demo polish | 2026-12-11 | 2 | ✅ 2 passed | 30 / 30 |
 | 6. Approval chain handoffs | 2026-12-11 | 8 | ✅ 8 passed (1 bug fixed) | 38 / 38 |
 | 7. Review & approve in Slack | 2026-12-11 | 16 | ✅ 16 passed (2 bugs fixed, 1 test updated) | 54 / 54 |
+| 8. Escalation + Need more info | 2026-12-11 | 15 | ✅ 15 passed (2 older tests updated) | 69 / 69 |
 
 ---
 
@@ -208,5 +209,23 @@ The tests use a fake client, so they never call the real API. The fake's reply s
 
 ---
 
+## Step 8: Escalation and "Need more info" (2026-12-11)
+
+**What it does**
+- **Escalation:** the approver gets 3 Slack reminders and 2 emails. From reminder #4 (8 days) on, the reminder and email go to their manager instead: Head of People for HR, CFO for Finance. The card stays in the team's channel with `@Head of People` and "⬆️ escalated".
+- **Need more info:** a third button in the review. The question goes to the requester's DM, and the approver's clock pauses. When the requester answers, the answer goes back to the approver and their 48-hour clock restarts from that day. The requester gets reminders while it's waiting on them, but is never escalated.
+- **Real email:** the Email tab sends the chosen alert from your Gmail, one per click, only to addresses in `EMAIL_TO` / `EMAIL_ALLOWLIST`. That way, visitors to the public demo can't send email from your account to anyone.
+- **Privacy:** the question and answer are added by code and never sent to the model (tested).
+
+**Tests (15 new):** the first 3 reminders go to the owner; #4 escalates to Head of People; Finance escalates to the CFO; emails 1–2 go to the owner and 3+ to the manager; confidential escalations hide the role; the escalation mentions the manager; Need more info moves the request to the requester; the approver's clock pauses; a reply restarts it; the Q&A shows in the review; the Q&A never reaches the model; a confidential answer goes to the restricted channel; no decision while waiting on the requester; a question is required; email only goes to allowed addresses.
+
+**Updated older tests (expected, from the new rule):**
+- Step 4: REQ-102's reminder #11 is now an escalation to `@Head of People`.
+- Step 5: the summary has 2 new counts, escalations = 14 (REQ-102: 8, REQ-103: 6) and waiting on requester = 0.
+
+**Headless click-through:** the escalation card shows. Need more info on REQ-102 makes Waiting on HR go 3 → 2, the question appears in Requester DMs, the answer appears in #hr-approvals and Waiting on HR goes back to 3, then Approve sends it to Finance. Send email is disabled until Gmail is set up.
+
+---
+
 ## Final status
-✅ **54 / 54 tests passing across all 7 steps.** Still open: ⏳ the real Gmail test email (Step 3), which needs the Gmail settings in `.env`.
+✅ **69 / 69 tests passing across all 8 steps.** Still open: ⏳ the real Gmail test email (Step 3), which needs the Gmail settings in `.env`.

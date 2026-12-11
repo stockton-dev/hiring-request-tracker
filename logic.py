@@ -6,6 +6,9 @@ DATA_PATH = "data/hiring-request-export.json"
 EXPORT_DATE = date(2026, 11, 4)
 NUDGE_HOURS = 48
 RESTRICTED = "Restricted HR/Finance"
+# Escalation: the owner gets 3 reminders (and 2 emails). From reminder #4 on, it goes to their manager.
+ESCALATE_AFTER = 3
+MANAGERS = {"HR": "Head of People", "Finance": "CFO"}
 
 
 def load_requests(path=DATA_PATH):
@@ -21,6 +24,9 @@ def status(req, today):
         stage, owner, since = "Approved", None, None
     elif fin["status"] == "rejected":
         stage, owner, since = "Rejected", None, None
+    elif open_question(req):
+        # "Need more info": the approver's clock is paused while the requester answers.
+        stage, owner, since = "Needs info", "Requester", open_question(req)["asked_on"]
     elif hr["status"] != "complete":
         stage, owner, since = "HR", "HR", hr["status_since"]
     else:
@@ -58,23 +64,51 @@ def template_message(req, stage, nudge_number):
             f"has waited {days} days for {stage} review.")
 
 
+def open_question(req):
+    """The approver's unanswered "Need more info" question, if any."""
+    log = req.get("info_log", [])
+    return log[-1] if log and "answered_on" not in log[-1] else None
+
+
+def route(req, owner):
+    """Who a message for this owner goes to (decides the Slack channel)."""
+    if owner == "Requester":
+        return "Requester"
+    return RESTRICTED if req["confidential_backfill"] else owner
+
+
 def nudges(req, today):
-    """Slack nudges for a pending request: one every 48 hours without a response, up to Today."""
+    """Reminders for a pending request: one every 48 hours without a response, up to Today.
+    After 3 reminders (and 2 emails) to the approver, the next ones go to their manager."""
     s = status(req, today)
-    if s["owner"] is None:
+    owner = s["owner"]
+    if owner is None:
         return []
     since = today - timedelta(hours=s["hours_waiting"])
-    recipient = RESTRICTED if req["confidential_backfill"] else s["owner"]
-    return [
-        {
+    out = []
+    for n in range(1, s["hours_waiting"] // NUDGE_HOURS + 1):
+        days = n * NUDGE_HOURS // 24
+        escalated = owner in MANAGERS and n > ESCALATE_AFTER
+        if owner == "Requester":
+            step = open_question(req)["step"]
+            msg = (f"Reminder #{n}: {step} is still waiting for your answer about "
+                   f"{req['request_id']} ({_role(req)}). Asked {days} days ago.")
+        elif escalated:
+            msg = (f"Escalation: {req['request_id']} ({_role(req)}) has waited {days} days at the "
+                   f"{owner} step. The {owner} approver did not respond to {ESCALATE_AFTER} reminders "
+                   f"and {ESCALATE_AFTER - 1} emails. Please follow up or decide.")
+        else:
+            msg = template_message(req, s["stage"], n)
+        out.append({
             "request_id": req["request_id"],
             "sent_at": since + timedelta(hours=n * NUDGE_HOURS),
-            "recipient": recipient,
+            "recipient": route(req, owner),             # the channel it shows up in
+            "to": MANAGERS[owner] if escalated else None,  # who is @mentioned, if not the owner
+            "escalated": escalated,
             "nudge_number": n,
-            "message": template_message(req, s["stage"], n),
-        }
-        for n in range(1, s["hours_waiting"] // NUDGE_HOURS + 1)
-    ]
+            "message": msg,
+        })
+    return out
 
 
 def notifications(req):
@@ -124,14 +158,26 @@ def handoffs(req):
     return out
 
 def email_alerts(req, today):
-    """Email when a Slack nudge gets no response for another 48 hours (email K follows nudge K)."""
+    """Email when a reminder gets no response for another 48 hours (email K follows reminder K).
+    Once escalated, the email goes to the approver's manager instead."""
     sent = nudges(req, today)
     out = []
-    for nudge in sent[1:]:  # nudge K+1's time = 48h after nudge K went unanswered
+    for nudge in sent[1:]:  # reminder K+1's time = 48h after reminder K went unanswered
         k = nudge["nudge_number"] - 1
         days = nudge["nudge_number"] * NUDGE_HOURS // 24
         stage = status(req, today)["stage"]
-        if req["confidential_backfill"]:
+        label = "confidential" if req["confidential_backfill"] else req["role_title"]
+        if nudge["escalated"]:
+            subject = f"Escalation: {req['request_id']} ({label}) waiting {days} days at {stage}"
+            body = (f"{req['request_id']} ({label}) has waited {days} days at the {stage} step. "
+                    f"The {stage} approver did not respond to {ESCALATE_AFTER} Slack reminders and "
+                    f"{ESCALATE_AFTER - 1} emails, so this is escalated to you. "
+                    "Please follow up or decide in the tracker.")
+        elif nudge["recipient"] == "Requester":
+            subject = f"Your answer is needed: {req['request_id']} ({label})"
+            body = (f"{open_question(req)['step']} asked a question about {req['request_id']} "
+                    f"{days} days ago and is waiting for your answer. Please reply in the tracker.")
+        elif req["confidential_backfill"]:
             subject = f"Action needed: {req['request_id']} (confidential)"
             body = (f"A confidential request ({req['request_id']}) is waiting for your review. "
                     "Details are in the tracker, visible to the restricted HR/Finance list only.")
@@ -144,6 +190,8 @@ def email_alerts(req, today):
             "request_id": req["request_id"],
             "sent_at": nudge["sent_at"],
             "recipient": nudge["recipient"],
+            "to": nudge["to"] or nudge["recipient"],
+            "escalated": nudge["escalated"],
             "alert_number": k,
             "subject": subject,
             "body": body,
@@ -156,15 +204,27 @@ def send_email(subject, body, sender):
     return sender(subject, body)
 
 
-def gmail_sender(subject, body):
-    """Real sender: Gmail SMTP using GMAIL_ADDRESS, GMAIL_APP_PASSWORD and EMAIL_TO from .env."""
+def allowed_recipients():
+    """Addresses the app may email: EMAIL_TO plus EMAIL_ALLOWLIST (comma-separated).
+    A fixed list, so a visitor to the hosted demo can't use your Gmail to email anyone."""
+    import os
+    raw = [os.getenv("EMAIL_TO", "")] + os.getenv("EMAIL_ALLOWLIST", "").split(",")
+    return list(dict.fromkeys(a.strip() for a in raw if a.strip()))
+
+
+def gmail_sender(subject, body, to=None):
+    """Real sender: Gmail SMTP from GMAIL_ADDRESS (app password in GMAIL_APP_PASSWORD).
+    `to` defaults to EMAIL_TO and must be on the allowed list."""
     import os
     import smtplib
     from email.message import EmailMessage
 
     msg = EmailMessage()
     msg["From"] = os.environ["GMAIL_ADDRESS"]
-    msg["To"] = os.environ["EMAIL_TO"]
+    to = to or os.environ["EMAIL_TO"]
+    if to not in allowed_recipients():
+        raise ValueError(f"{to} is not on the allowed recipient list")
+    msg["To"] = to
     msg["Subject"] = subject
     msg.set_content(body)
     with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
@@ -192,7 +252,13 @@ def _latest(req, today):
     sent = nudges(req, today)
     if sent:
         stage = status(req, today)["stage"]
-        return sent[-1], f"Review and approve or reject at the {stage} step"
+        last = sent[-1]
+        if last["recipient"] == "Requester":
+            return last, f"Answer the question from the {open_question(req)['step']} approver so they can decide"
+        if last["escalated"]:
+            return last, (f"Escalated to you, the {stage} approver's manager, after {ESCALATE_AFTER} "
+                          f"reminders and {ESCALATE_AFTER - 1} emails got no response. Follow up or decide")
+        return last, f"Review and approve or reject at the {stage} step"
     stage = status(req, today)["stage"]
     # A handoff only matters while the request is still waiting at that step.
     live_handoffs = [h for h in handoffs(req) if h["next_step"] == stage]
@@ -258,7 +324,7 @@ def write_message(req, today, client):
         "request_id": req["request_id"],
         "sent_at": item["sent_at"],
         "recipient": item["recipient"],
-        "message": f"{_mention(req, item['recipient'])} {text}"
+        "message": f"{_mention(req, item.get('to') or item['recipient'])} {text}"
                    + (_reason(req) if source == "ai" and item["recipient"] == "Requester" else ""),
         "payload": payload,
         "source": source,
@@ -277,6 +343,8 @@ def summary(requests, today):
         "decided": stages.count("Approved") + stages.count("Rejected"),
         "nudges_sent": sum(len(nudges(r, today)) for r in requests),
         "emails_sent": sum(len(email_alerts(r, today)) for r in requests),
+        "escalations": sum(n["escalated"] for r in requests for n in nudges(r, today)),
+        "waiting_on_requester": stages.count("Needs info"),
         "missed_notifications": sum(
             1 for r in requests for n in notifications(r) if n["sent_at"] <= today),
     }
@@ -299,11 +367,12 @@ def channel_for(recipient):
 
 
 def apply_action(req, action, on, comment=None):
-    """Approve or reject the step the request is waiting on, as of date `on`.
+    """Act on the step the request is waiting on, as of date `on`:
+    approve / reject / info (ask the requester a question) / reply (requester answers).
     Returns an updated copy; the original (and the JSON file) is never changed."""
     import copy
 
-    if action not in ("approve", "reject"):
+    if action not in ("approve", "reject", "info", "reply"):
         raise ValueError(f"Unknown action: {action}")
     owner = status(req, on)["owner"]
     if owner is None:
@@ -312,6 +381,23 @@ def apply_action(req, action, on, comment=None):
     r = copy.deepcopy(req)
     d = on.isoformat()
     hr, fin = r["hr_step"], r["finance_step"]
+
+    if action == "reply":
+        if owner != "Requester":
+            raise ValueError(f"{req['request_id']} has no open question")
+        q = open_question(r)
+        q.update(answer=comment or "", answered_on=d)
+        # The approver's 48-hour clock restarts from the answer, so they aren't counted as late.
+        (hr if q["step"] == "HR" else fin)["status_since"] = d
+        return r
+    if owner == "Requester":
+        raise ValueError(f"{req['request_id']} is waiting for the requester's answer")
+    if action == "info":
+        if not comment:
+            raise ValueError("Type a question for the requester")
+        r.setdefault("info_log", []).append({"step": owner, "question": comment, "asked_on": d})
+        return r
+
     if owner == "HR" and action == "approve":
         hr.update(status="complete", status_since=d)     # hand off to Finance
         fin.update(status="pending", status_since=d)
@@ -325,6 +411,30 @@ def apply_action(req, action, on, comment=None):
         fin["comments"] = comment          # shown to the requester; never sent to the model
     r["decided_in_slack"] = True
     return r
+
+
+def info_messages(req):
+    """'Need more info' questions to the requester, and their answers back to the approver.
+    The question and answer are added in code and never sent to the model."""
+    out = []
+    label = f"{req['request_id']} ({_role(req)})"
+    for q in req.get("info_log", []):
+        out.append({
+            "request_id": req["request_id"],
+            "sent_at": date.fromisoformat(q["asked_on"]),
+            "recipient": "Requester",
+            "message": (f"{q['step']} needs more information about {label} before deciding. "
+                        f"Question: {q['question']} The {q['step']} review clock is paused until you answer."),
+        })
+        if "answered_on" in q:
+            out.append({
+                "request_id": req["request_id"],
+                "sent_at": date.fromisoformat(q["answered_on"]),
+                "recipient": route(req, q["step"]),
+                "message": (f"The requester answered your question about {label}: {q['answer']} "
+                            "Your 48-hour review clock restarts today."),
+            })
+    return out
 
 
 def intake(req):
@@ -365,6 +475,10 @@ def review_details(req, today):
     ]
     if req["confidential_backfill"]:
         rows.append(("Confidential", "🔒 Backfill: the current employee has not been told"))
+    for q in req.get("info_log", []):
+        rows.append((f"Asked by {q['step']} ({q['asked_on']})", q["question"]))
+        if "answered_on" in q:
+            rows.append((f"Requester's answer ({q['answered_on']})", q["answer"]))
     if owner == "Finance":
         lo, hi = hr["comp_range_low_usd"], hr["comp_range_high_usd"]
         rows += [

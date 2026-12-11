@@ -58,7 +58,8 @@ def test_confidential_never_calls_the_model():
 def test_model_failure_falls_back_to_template():
     out = logic.write_message(REQS["REQ-102"], TODAY, FakeClient(fail=True))
     assert out["source"] == "template"
-    assert "Reminder #11: REQ-102" in out["message"]
+    # Step 8: reminder #11 is past 3 reminders + 2 emails, so it escalates to the manager.
+    assert out["message"].startswith("@Head of People Escalation: REQ-102")
 
 
 def test_mention_added_after_generation():

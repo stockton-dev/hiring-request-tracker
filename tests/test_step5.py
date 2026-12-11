@@ -15,6 +15,9 @@ def test_summary_counts_on_export_date():
         "nudges_sent": 24,
         "emails_sent": 20,
         "missed_notifications": 2,
+        # Step 8: reminders past 3 (+2 emails) go to the manager: REQ-102 has 8, REQ-103 has 6.
+        "escalations": 14,
+        "waiting_on_requester": 0,
     }
 
 
