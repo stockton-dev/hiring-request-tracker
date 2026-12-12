@@ -13,6 +13,7 @@ Run the tests with `.venv/bin/python -m pytest -v`. Today is fixed at the export
 | 7. Review & approve in Slack | 2026-12-11 | 16 | ✅ 16 passed (2 bugs fixed, 1 test updated) | 54 / 54 |
 | 8. Escalation + Need more info | 2026-12-11 | 17 | ✅ 17 passed (2 older tests updated, 1 bug fixed) | 71 / 71 |
 | 9. Email gatekeeper + digest + inbox sorter | 2026-12-11 | 24 | ✅ 24 passed | 95 / 95 |
+| 10. Department leader heads-up | 2026-12-11 | 8 | ✅ 8 passed | 103 / 103 |
 
 ---
 
@@ -245,4 +246,15 @@ The tests use a fake client, so they never call the real API. The fake's reply s
   - All 6 sample inbox emails sorted as expected.
   - Confirm approved REQ-106, and the gatekeeper then dropped its queued email.
 
-✅ **95 / 95 tests passing across all 9 steps.** Still open: ⏳ the real Gmail test email (Step 3), which needs the Gmail settings in `.env`.
+## Step 10: Department leaders hear about requests up front
+
+- Found in a review against the case study: "Some leaders find out about requests after the fact" was not covered. No department leader was ever told.
+- The export shows why:
+  - 4 of 8 requests are not pre-approved, 2 are verbal only, and 1 left it blank.
+  - REQ-104 and REQ-108 come from Shared Services into other departments.
+- New: when a request is submitted, the leader of each department on the form gets a heads-up in #dept-leaders.
+  - It shows the pre-approval status, and asks them to confirm unless an ELT member submitted it.
+  - Multi-department requests mention every leader. Confidential requests are skipped.
+- Checked in the local preview: all 7 non-confidential requests show in #dept-leaders on their submission dates.
+
+✅ **103 / 103 tests passing across all 10 steps.** Still open: ⏳ the real Gmail test email (Step 3), which needs the Gmail settings in `.env`.

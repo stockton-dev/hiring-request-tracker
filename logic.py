@@ -373,6 +373,7 @@ CHANNELS = {
     "HR": "#hr-approvals",
     "Finance": "#finance-approvals",
     "FP&A": "#fpa-planning",
+    "Leaders": "#dept-leaders",
     RESTRICTED: "#restricted-hr-finance",
     "Requester": "Requester DMs",
 }
@@ -757,3 +758,36 @@ def triage(mail, requests, today, intent=lambda subject, body: None):
             "question": f"Send the question to {rid}'s requester (Need more info)"}[ai["intent"]]
     return {**out, "decision": "suggest", "action": action,
             "reason": f"{what} at the {s['owner']} step. Waiting for the approver to confirm."}
+
+
+
+# ---- Step 10: department leaders hear about requests up front ----
+# "Some leaders find out about requests after the fact." The form only asks whether a request was
+# pre-approved; nothing tells the leader of the department being hired into. Here every department
+# on the form hears about it when it's submitted. Who leads each department isn't in the export;
+# in practice it comes from the HR system (the org chart).
+
+PREAPPROVAL = {"elt_member": "It was submitted by an ELT member.",
+               "preapproved_verbal": "It was pre-approved verbally only, with no written record.",
+               "no": "It is NOT pre-approved.",
+               None: "The pre-approval question was left blank."}
+
+
+def leader_alerts(req):
+    """A heads-up to the leader of each department on the form, sent when the request is submitted.
+    One message @mentions every department leader on the form. Asks them to confirm unless an ELT
+    member submitted it. Confidential requests are skipped: the restricted HR/Finance list handles them."""
+    if req["confidential_backfill"]:
+        return []
+    depts = req["departments_on_form"]
+    pre = req["elt_member_or_preapproved"]
+    where = "your department" if len(depts) == 1 else f"your departments ({' and '.join(depts)})"
+    msg = (f"Heads-up: {req['request_id']} ({req['role_title']}, {req['request_type'].replace('_', ' ')}) "
+           f"was submitted for {where} by the {req['requester']['team']} team. "
+           f"{PREAPPROVAL.get(pre, PREAPPROVAL[None])}")
+    if pre != "elt_member":
+        msg += (" Please confirm you support it before HR and Finance decide, or reply with concerns."
+                if len(depts) == 1 else
+                " Each leader, please confirm you support it before HR and Finance decide, or reply with concerns.")
+    return [{"request_id": req["request_id"], "sent_at": date.fromisoformat(req["submitted_at"]),
+             "recipient": "Leaders", "to": " @".join(f"{d} leader" for d in depts), "message": msg}]

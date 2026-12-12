@@ -144,6 +144,7 @@ with st.sidebar:
 <b>How it works</b>
 <ol>
 <li>Pick a team channel above. The number shows how many requests are waiting for that team.</li>
+<li>New request? The leader of each department on the form gets a heads-up in <b>#dept-leaders</b>, so nobody finds out after the fact.</li>
 <li>Click <b>Review</b> on a request to see the details.</li>
 <li><b>Approve</b>, <b>Reject</b> or <b>Need more info</b>. You can add a short note for the person who asked.</li>
 <li>Approved by HR? It goes to Finance automatically.</li>
@@ -210,7 +211,7 @@ with slack_tab:
 
     cards = []
     for r in requests:
-        msgs = [m for m in logic.intake(r) + logic.handoffs(r) + logic.info_messages(r) + logic.nudges(r, today) + logic.notifications(r)
+        msgs = [m for m in logic.intake(r) + logic.leader_alerts(r) + logic.handoffs(r) + logic.info_messages(r) + logic.nudges(r, today) + logic.notifications(r)
                 if m["sent_at"] <= today and logic.channel_for(m["recipient"]) == channel]
         if msgs:
             latest = sorted(msgs, key=lambda m: m["sent_at"])[-1]
