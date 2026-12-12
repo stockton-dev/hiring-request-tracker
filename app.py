@@ -10,6 +10,11 @@ from dotenv import load_dotenv
 
 import logic
 
+# Streamlit keeps imported modules in memory across code updates. Reload so app.py and
+# logic.py always match after a deploy (otherwise a new app.py can call an old logic.py).
+import importlib
+logic = importlib.reload(logic)
+
 load_dotenv(".env")
 st.set_page_config(page_title="Hiring Request Tracker", layout="wide")
 
