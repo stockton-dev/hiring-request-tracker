@@ -52,7 +52,7 @@ def run(page):
         settle()
 
     def channel(name):
-        click(page.locator('[data-testid="stSidebar"] label').filter(has_text=name).first)
+        click(page.locator('[data-testid="stSidebar"] button').filter(has_text=name).first)
 
     def expander(text):
         e = page.locator('[data-testid="stExpander"]').filter(has_text=text).first
@@ -75,6 +75,9 @@ def run(page):
 
     actions = {
         "intro": lambda: None,
+        "leaders": lambda: (channel("#dept-leaders"),
+                            mark(main.get_by_text("Heads-up: REQ-104").first, 1200),
+                            mark(main.get_by_text("NOT pre-approved").first, 1200)),
         "escalated": lambda: (channel("#hr-approvals"),
                               mark(main.get_by_text("⬆️ escalated").first, 1200),
                               mark(main.get_by_text("What the model saw").first, 600)),

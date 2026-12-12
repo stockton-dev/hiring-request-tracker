@@ -4,6 +4,9 @@ SCENES = [
     ("intro", "This is the Hiring Request Tracker. It moves every hiring request from HR to Finance, "
               "keeps people moving with reminders, and makes sure everyone hears the decision. "
               "It looks and works like Slack, so there's nothing new to learn."),
+    ("leaders", "It starts when someone submits a request. The leader of each department on the form gets a "
+                "heads-up right away, showing whether it was pre-approved. If it wasn't, they're asked to "
+                "confirm. So no leader finds out after the fact."),
     ("escalated", "Each team has its own channel. The number next to it shows how many requests are waiting "
                   "on that team. This request has waited over three weeks. After three ignored reminders and "
                   "two emails, it was escalated to the Head of People. The sparkle means Claude wrote the "

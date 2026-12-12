@@ -33,6 +33,11 @@ st.markdown("""
 [data-testid="stSidebar"] * { color: #f2e8f2 !important; }
 [data-testid="stSidebar"] input { color: #1d1c1d !important; }
 [data-testid="stSidebar"] button * { color: #3F0E40 !important; font-weight: 700; }
+[data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"] { justify-content: flex-start; }
+[data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"] * { color: #f2e8f2 !important; font-weight: 400; }
+[data-testid="stSidebar"] [data-testid="stBaseButton-primary"] { background: #1164A3; border-color: #1164A3;
+                                                                justify-content: flex-start; }
+[data-testid="stSidebar"] [data-testid="stBaseButton-primary"] * { color: #ffffff !important; }
 .ws { font-size: 1.15rem; font-weight: 800; padding-bottom: .4rem;
       border-bottom: 1px solid #5c2c5e; margin-bottom: .6rem; }
 .chan-head { font-weight: 800; font-size: 1.2rem; color: #1d1c1d; }
@@ -130,13 +135,18 @@ def needs_action_in(channel):
 
 channels = list(logic.CHANNELS.values())
 with st.sidebar:
-    # The counts in the labels change after a decision, which makes Streamlit treat the list as new
-    # and jump back to the first channel. Remembering the pick keeps you in the same channel.
-    channel = st.radio(
-        "Channels", channels, index=channels.index(st.session_state.get("channel", channels[0])),
-        format_func=lambda c: f"{c}  ({needs_action_in(c)})" if needs_action_in(c) else c,
-    )
-    st.session_state.channel = channel
+    # One button per channel, like Slack's sidebar. Buttons are identified by their key, so the
+    # counts in the labels can change without a click being lost (a radio list loses clicks here).
+    st.markdown("**Channels**")
+    if "channel" not in st.session_state:
+        st.session_state.channel = channels[0]
+    for c in channels:
+        n = needs_action_in(c)
+        if st.button(f"{c}  ({n})" if n else c, key=f"ch_{c}", width="stretch",
+                     type="primary" if c == st.session_state.channel else "tertiary"):
+            st.session_state.channel = c
+            st.rerun()
+    channel = st.session_state.channel
     st.caption("(n) = requests waiting for a decision in that channel.")
     if st.button("↺ Reset demo"):
         st.session_state.actions = {}

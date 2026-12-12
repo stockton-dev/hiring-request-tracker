@@ -257,4 +257,7 @@ The tests use a fake client, so they never call the real API. The fake's reply s
   - Multi-department requests mention every leader. Confidential requests are skipped.
 - Checked in the local preview: all 7 non-confidential requests show in #dept-leaders on their submission dates.
 
+- Bug found while re-recording the tutorial: after the channel-jump fix, every second channel click was ignored. Streamlit identifies a radio list by its labels and starting position, and both changed. Replaced it with one button per channel, which Streamlit identifies by key. Tested 6 switches in a row, including one right after an approval.
+- Tutorial video re-recorded with a #dept-leaders scene (now 3:00).
+
 ✅ **103 / 103 tests passing across all 10 steps.** Still open: ⏳ the real Gmail test email (Step 3), which needs the Gmail settings in `.env`.

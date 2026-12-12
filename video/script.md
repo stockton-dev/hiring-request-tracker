@@ -5,6 +5,7 @@ Each scene is one voice clip. The screen action happens while the clip plays.
 | # | Screen | Narration |
 |---|---|---|
 | 1 | App opens on #hr-approvals | This is the Hiring Request Tracker. It moves every hiring request from HR to Finance, keeps people moving with reminders, and makes sure everyone hears the decision. It looks and works like Slack, so there's nothing new to learn. |
+| 1b | #dept-leaders, point at a heads-up | It starts when someone submits a request. The leader of each department on the form gets a heads-up right away, showing whether it was pre-approved. If it wasn't, they're asked to confirm. So no leader finds out after the fact. |
 | 2 | Scroll the HR channel, point at the escalated message | Each team has its own channel. The number next to it shows how many requests are waiting on that team. This request has waited over three weeks. After three ignored reminders and two emails, it was escalated to the Head of People. The sparkle means Claude wrote the message, using only safe fields. Names, pay and notes never go to the AI. |
 | 3 | Open Review on REQ-102 | Before deciding, the approver clicks Review to see the full request: who asked, the role, the start date and the reason. |
 | 4 | Click Approve | HR approves, and the request moves to Finance automatically. No forwarding, no chasing. |
